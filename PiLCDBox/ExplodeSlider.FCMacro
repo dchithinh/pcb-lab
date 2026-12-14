@@ -1,0 +1,63 @@
+# ExplodeSlider.FCMacro - keo thanh truot de xem exploded view cua hop Pi3 + MSP3526
+# Cap nhat cho hai chi tiet moi: CASE_Bezel (dung yen) va CASE_Tray.
+import FreeCAD as App, FreeCADGui as Gui, builtins
+from PySide import QtWidgets, QtCore
+from FreeCAD import Vector as V
+
+# ten doi tuong -> khoang lui ra sau (mm) o muc 100%
+PARTS = {
+    "REF_Display_MSP3526": 36.0,
+    "KEEPOUT_Display_back": 36.0,
+    "REF_Display_header": 36.0,
+    "REF_Pi3B": 62.0,
+    "CASE_Tray": 110.0,
+}
+
+_HOME = {}          # vi tri goc, luu lai lan chay dau tien
+
+
+def _doc():
+    for d in App.listDocuments().values():
+        if d.FileName.replace("\\", "/").endswith("Pi3_3.5inchSPI_box.FCStd"):
+            return d
+    return App.ActiveDocument
+
+
+def _home(obj):
+    """Vi tri goc cua doi tuong, luu lai lan dau gap."""
+    key = obj.Name
+    if key not in _HOME:
+        base = getattr(obj, "RestPlacement", None) or obj.Placement
+        _HOME[key] = App.Placement(base.Base, base.Rotation)
+    return _HOME[key]
+
+
+def apply(pct):
+    d = _doc()
+    if d is None:
+        return
+    for name, mx in PARTS.items():
+        o = d.getObject(name)
+        if o is None:
+            continue
+        r = _home(o)
+        o.Placement = App.Placement(r.Base + V(0, 0, -mx * pct / 100.0), r.Rotation)
+    lbl.setText("Explode: %d%%" % pct)
+
+
+mw = Gui.getMainWindow()
+old = mw.findChild(QtWidgets.QDockWidget, "ExplodeSliderDock")
+if old is not None:
+    old.close(); old.deleteLater()
+dock = QtWidgets.QDockWidget("Explode", mw)
+dock.setObjectName("ExplodeSliderDock")
+w = QtWidgets.QWidget(); lay = QtWidgets.QVBoxLayout(w)
+lbl = QtWidgets.QLabel("Explode: 0%"); lay.addWidget(lbl)
+sl = QtWidgets.QSlider(QtCore.Qt.Horizontal); sl.setRange(0, 100); sl.setValue(0)
+sl.setMinimumWidth(320); lay.addWidget(sl)
+sl.valueChanged.connect(apply)
+dock.setWidget(w)
+mw.addDockWidget(QtCore.Qt.BottomDockWidgetArea, dock)
+dock.show()
+builtins._explode_dock = (dock, sl, lbl, apply)   # giu tham chieu
+apply(0)
