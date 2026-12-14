@@ -9,7 +9,8 @@ CASE_Tray; the REF_* reference bodies are never touched.
 Coordinate system (inherited from the reference bodies, millimetres):
   X 0..98        display module length   (pin header end at X=0)
   Y 0..55.5      display module width
-  Z 0            front face of the case, display glass at Z=-2.4
+  Z -2.40        front face of the case AND top of the touch glass:
+                 the glass drops through the opening and finishes flush
   Pi 3B PCB      X 11..96, Y -0.25..55.75, Z -20.5 (bottom) .. -19.0 (top)
                  component side faces -Z (board is mounted flipped)
 
@@ -36,10 +37,20 @@ WALL = 2.4                      # nominal wall thickness
 RCORN = 4.0                     # outer vertical corner radius
 RCAV = 2.0                      # cavity vertical corner radius
 
+# --- display front-face datum (drives the whole envelope in Z) -------
+# MSP3526 stack, from the outline drawing (datasheet V1.0, page 7):
+#   PCB              98.00 x 55.50 x 1.60   back -8.30, front -6.70
+#   LCD + touch lens 84.96 x 55.50 x 4.30   centred on the PCB
+# so the top of the glass lands at -2.40.
+DISP_GLASS_Z = -2.40            # front of the touch lens
+GLASS_PROUD = 0.00              # glass height above the case face:
+                                # 0.00 = dead flush, 0.30..0.60 = slightly proud
+
 # --- outer envelope -------------------------------------------------
 OX0, OX1 = -3.70, 101.90        # 105.60 long
 OY0, OY1 = -11.05, 66.55        # 77.60 deep
-OZ0, OZ1 = -41.50, 0.00         # 41.50 tall
+OZ0 = -41.50
+OZ1 = DISP_GLASS_Z - GLASS_PROUD        # -2.40, level with the glass
 
 SPLIT = -16.80                  # bezel / tray parting plane
 LIP_H = 3.00                    # tray locating lip height
@@ -51,23 +62,34 @@ IX0, IX1 = OX0 + WALL, OX1 - WALL        # -1.30 .. 99.50
 IY0, IY1 = OY0 + WALL, OY1 - WALL        # -8.65 .. 64.15
 IZ0 = OZ0 + WALL                         # -39.10  (inner floor)
 BEZEL_T = 2.40                           # front face thickness
-IZ1 = -BEZEL_T                           # -2.40  (inner face of bezel)
+IZ1 = OZ1 - BEZEL_T                      # -4.80  (inner face of bezel)
 
 # --- display (MSP3526) ----------------------------------------------
 DISP_X0, DISP_X1 = 0.0, 98.0
 DISP_Y0, DISP_Y1 = 0.0, 55.5
-DISP_GLASS_Z = -2.40            # front of touch lens
 DISP_PCB_FRONT_Z = -6.70        # PCB front face (outside the lens area)
 DISP_PCB_BACK_Z = -8.30
 # viewing area: 74.04 x 49.56, 9.65 from the far end, 2.97 from each side
 VA_X0, VA_X1 = 14.31, 88.35
 VA_Y0, VA_Y1 = 2.97, 52.53
-WIN_GAP = 0.10                  # window oversize per side
-WIN_CHAM = 1.00                 # 45 deg chamfer around the window
+# touch lens outline (TP LENS OD) 84.96 x 55.50, centred on the 98.00 PCB and
+# running the full PCB width.  This, not the viewing area, is what the front
+# opening has to clear: the glass passes through it and sits flush.
+LENS_X0, LENS_X1 = 6.52, 91.48
+LENS_Y0, LENS_Y1 = 0.00, 55.50
+OPEN_GAP = 0.35                 # opening clearance around the glass, per side
+OPEN_R = 1.00                   # opening corner radius
+OPEN_CHAM = 0.30                # edge break on the outer face
+# The glass corners are square.  A rounded opening corner cuts back towards
+# them, so the radius is capped: the arc centre sits (OPEN_R - OPEN_GAP) in
+# from both glass faces, and its distance to the glass corner must not exceed
+# OPEN_R.  That gives OPEN_R <= (2 + sqrt(2)) * OPEN_GAP; 0.05 keeps a margin.
+OPEN_R = min(OPEN_R, (2.0 + math.sqrt(2.0)) * OPEN_GAP - 0.05)
 # 4 x M3 mounting holes, 92.00 x 49.50 pattern, 3.00 in from every edge
 DISP_HOLES = [(3.0, 3.0), (95.0, 3.0), (3.0, 52.5), (95.0, 52.5)]
 DISP_POST_OD = 6.0
 DISP_POST_PILOT = 2.6
+DISP_FACE_MIN = 1.20            # solid front face left above the pilot holes
 
 # --- Raspberry Pi 3B -------------------------------------------------
 PCB_BOT = -20.50
@@ -361,19 +383,21 @@ def build_bodies():
     cavity = rrect_solid(IX0, IX1, IY0, IY1, IZ0, IZ1 + 0.001, RCAV)
     body = outer.cut(cavity)
 
-    # --- display window through the front face, with a 45 deg chamfer
-    wx0, wx1 = VA_X0 - WIN_GAP, VA_X1 + WIN_GAP
-    wy0, wy1 = VA_Y0 - WIN_GAP, VA_Y1 + WIN_GAP
-    window = box(wx0, wx1, wy0, wy1, IZ1 - 1.0, OZ1 + 1.0)
-    body = body.cut(window)
-    try:
-        f_in = Part.Face(rrect_wire(wx0, wx1, wy0, wy1, -WIN_CHAM, 0.6))
-        f_out = Part.Face(rrect_wire(wx0 - WIN_CHAM, wx1 + WIN_CHAM,
-                                     wy0 - WIN_CHAM, wy1 + WIN_CHAM, 0.001, 1.6))
-        cham = Part.makeLoft([f_in.OuterWire, f_out.OuterWire], True)
-        body = body.cut(cham)
-    except Exception as exc:          # cosmetic only
-        App.Console.PrintWarning("window chamfer skipped: %s\n" % exc)
+    # --- display opening: the glass passes through and finishes flush
+    wx0, wx1 = LENS_X0 - OPEN_GAP, LENS_X1 + OPEN_GAP
+    wy0, wy1 = LENS_Y0 - OPEN_GAP, LENS_Y1 + OPEN_GAP
+    body = body.cut(rrect_solid(wx0, wx1, wy0, wy1,
+                                IZ1 - 1.0, OZ1 + 1.0, OPEN_R))
+    if OPEN_CHAM > 0:
+        try:
+            f_in = Part.Face(rrect_wire(wx0, wx1, wy0, wy1,
+                                        OZ1 - OPEN_CHAM, OPEN_R))
+            f_out = Part.Face(rrect_wire(wx0 - OPEN_CHAM, wx1 + OPEN_CHAM,
+                                         wy0 - OPEN_CHAM, wy1 + OPEN_CHAM,
+                                         OZ1 + 0.001, OPEN_R + OPEN_CHAM))
+            body = body.cut(Part.makeLoft([f_in.OuterWire, f_out.OuterWire], True))
+        except Exception as exc:      # cosmetic only
+            App.Console.PrintWarning("opening chamfer skipped: %s\n" % exc)
 
     bezel = body.common(rrect_solid(OX0, OX1, OY0, OY1, SPLIT, OZ1, RCORN))
     tray = body.common(rrect_solid(OX0, OX1, OY0, OY1, OZ0, SPLIT, RCORN))
@@ -391,7 +415,7 @@ def build_bezel(bezel):
     for (hx, hy) in DISP_HOLES:
         adds.append(zcyl(hx, hy, IZ1 + 0.20, DISP_PCB_FRONT_Z, DISP_POST_OD))
         cuts.append(zcyl(hx, hy, DISP_PCB_FRONT_Z - 0.01,
-                         DISP_PCB_FRONT_Z + 4.2, DISP_POST_PILOT))
+                         OZ1 - DISP_FACE_MIN, DISP_POST_PILOT))
 
     # M3 heat-set insert bosses, hanging from the bezel down to the joint
     for (sx, sy) in SCREWS:
@@ -509,8 +533,28 @@ def put(doc, name, shape, color):
     return obj
 
 
+def update_display_reference(doc):
+    """Rebuild REF_Display_MSP3526 to the real two-step outline.
+
+    It used to be a single 98.00 x 55.50 x 5.90 block, which pretends the
+    LCD/lens stack runs the whole length of the PCB.  It does not: the stack
+    is 84.96 long and centred, and the two bare PCB strips it leaves at each
+    end are exactly where the bezel frame and the display posts now sit.
+    Keeping the old block would hide a collision that is not there.
+    """
+    obj = doc.getObject("REF_Display_MSP3526")
+    if obj is None:
+        return
+    pcb = box(DISP_X0, DISP_X1, DISP_Y0, DISP_Y1,
+              DISP_PCB_BACK_Z, DISP_PCB_FRONT_Z)
+    stack = box(LENS_X0, LENS_X1, LENS_Y0, LENS_Y1,
+                DISP_PCB_FRONT_Z, DISP_GLASS_Z)
+    obj.Shape = pcb.fuse(stack).removeSplitter()
+
+
 def main():
     doc = App.getDocument(DOC_NAME)
+    update_display_reference(doc)
 
     bezel_raw, tray_raw = build_bodies()
     bezel = build_bezel(bezel_raw)
@@ -535,6 +579,8 @@ def main():
     print("tray  volume  %.1f mm3" % tray.Volume)
     print("outer envelope %.2f x %.2f x %.2f mm"
           % (OX1 - OX0, OY1 - OY0, OZ1 - OZ0))
+    print("glass top %.2f, case front face %.2f, proud by %.2f mm"
+          % (DISP_GLASS_Z, OZ1, DISP_GLASS_Z - OZ1))
     return bezel, tray
 
 
