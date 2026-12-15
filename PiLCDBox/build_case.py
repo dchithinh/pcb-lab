@@ -10,7 +10,10 @@ Coordinate system (inherited from the reference bodies, millimetres):
   X 0..98        display module length   (pin header end at X=0)
   Y 0..55.5      display module width
   Z -2.40        front face of the case AND top of the touch glass:
-                 the glass drops through the opening and finishes flush
+                 the glass drops through the opening and finishes flush.
+                 The bezel face is 4.30 thick (= the LCD/touch stack) and
+                 rests on the display PCB at -6.70, so the module is located
+                 in Z by the case itself, not by standoffs.
   Pi 3B PCB      X 11..96, Y -0.25..55.75, Z -20.5 (bottom) .. -19.0 (top)
                  component side faces -Z (board is mounted flipped)
 
@@ -61,14 +64,20 @@ LIP_C = 0.15                    # lip clearance to bezel wall
 IX0, IX1 = OX0 + WALL, OX1 - WALL        # -1.30 .. 99.50
 IY0, IY1 = OY0 + WALL, OY1 - WALL        # -8.65 .. 64.15
 IZ0 = OZ0 + WALL                         # -39.10  (inner floor)
-BEZEL_T = 2.40                           # front face thickness
-IZ1 = OZ1 - BEZEL_T                      # -4.80  (inner face of bezel)
 
 # --- display (MSP3526) ----------------------------------------------
 DISP_X0, DISP_X1 = 0.0, 98.0
 DISP_Y0, DISP_Y1 = 0.0, 55.5
+# Thickness stack, MSP3526 outline drawing (datasheet V1.0, page 7):
+#   PCB                            1.60
+#   LCD mounting adhesive          0.50
+#   LCD module, adhesive excluded  2.50 +/-0.1
+#   touch panel adhesive           0.50
+#   touch glass, adhesive excluded 0.80
+#   total, header not soldered     5.90   -> 4.30 proud of the PCB front
 DISP_PCB_FRONT_Z = -6.70        # PCB front face (outside the lens area)
 DISP_PCB_BACK_Z = -8.30
+DISP_STACK_H = 4.30             # LCD + touch stack standing on the PCB
 # viewing area: 74.04 x 49.56, 9.65 from the far end, 2.97 from each side
 VA_X0, VA_X1 = 14.31, 88.35
 VA_Y0, VA_Y1 = 2.97, 52.53
@@ -77,19 +86,31 @@ VA_Y0, VA_Y1 = 2.97, 52.53
 # opening has to clear: the glass passes through it and sits flush.
 LENS_X0, LENS_X1 = 6.52, 91.48
 LENS_Y0, LENS_Y1 = 0.00, 55.50
-OPEN_GAP = 0.35                 # opening clearance around the glass, per side
-OPEN_R = 1.00                   # opening corner radius
+# The opening is the lens outline itself: no decorative gap, just enough
+# clearance for FDM tolerance so the module drops in without being forced.
+# Set it to 0.00 for a nominal fit if your printer runs dimensionally true.
+OPEN_GAP = 0.10                 # opening clearance around the glass, per side
 OPEN_CHAM = 0.30                # edge break on the outer face
-# The glass corners are square.  A rounded opening corner cuts back towards
-# them, so the radius is capped: the arc centre sits (OPEN_R - OPEN_GAP) in
-# from both glass faces, and its distance to the glass corner must not exceed
-# OPEN_R.  That gives OPEN_R <= (2 + sqrt(2)) * OPEN_GAP; 0.05 keeps a margin.
-OPEN_R = min(OPEN_R, (2.0 + math.sqrt(2.0)) * OPEN_GAP - 0.05)
+# The touch lens has square corners, so the opening has square corners too.
+# Any fillet here would cut back towards the glass corner and leave a visible
+# crescent of daylight at each corner of the display; the outer shell keeps
+# its RCORN = 4.0 rounding, the window does not.
+OPEN_R = 0.00
 # 4 x M3 mounting holes, 92.00 x 49.50 pattern, 3.00 in from every edge
 DISP_HOLES = [(3.0, 3.0), (95.0, 3.0), (3.0, 52.5), (95.0, 52.5)]
-DISP_POST_OD = 6.0
-DISP_POST_PILOT = 2.6
+DISP_POST_PILOT = 2.6           # M3 self-tapping, straight into the bezel face
 DISP_FACE_MIN = 1.20            # solid front face left above the pilot holes
+                                # -> 3.10 mm of thread engagement
+
+# --- bezel thickness (derived from the display stack) ----------------
+# The bezel is exactly as thick as the part of the display that stands proud
+# of its PCB, so its inner face lands on the display PCB front face.  The
+# module is then trapped between that face and its screws: pushed up from
+# inside it cannot ride forwards, and the glass finishes dead level with the
+# outside of the case.
+IZ1 = DISP_PCB_FRONT_Z          # -6.70  (inner face of the bezel)
+BEZEL_T = OZ1 - IZ1             # 4.30   front face thickness
+assert abs(BEZEL_T - DISP_STACK_H - GLASS_PROUD) < 1e-9
 
 # --- Raspberry Pi 3B -------------------------------------------------
 PCB_BOT = -20.50
@@ -110,10 +131,18 @@ INSERT_H = 6.50
 BOSS_OD = 7.0
 BOSS_TOP = -8.00
 
-# --- rear I/O bay (+Y face steps in so plugs can reach) --------------
-BAY_X0, BAY_X1 = 13.0, 73.0
-BAY_WALL_IN = 58.25             # inner face of the stepped wall
-BAY_WALL_OUT = 60.65            # outer face of the stepped wall
+# --- recessed I/O bays (both port faces step in to meet the connectors)
+# A connector that stops short of the wall turns its opening into a blind
+# hole: the plug has to reach down it and the moulded boot fouls the case
+# before the contacts are home.  So each port face steps inwards until its
+# OUTER surface sits at the connector noses, and the openings are cut
+# through that thinner local wall.  The step positions are read from the
+# STEP model in build_tray(), never typed in, so they follow the Pi.
+PORT_WALL = 1.60                # local wall thickness at the ports
+PORT_BAY_PCB_GAP = 0.30         # keep the step clear of the Pi PCB edge
+REAR_BAY_X0, REAR_BAY_X1 = 13.0, 73.0      # +Y bay, X span
+SIDE_BAY_Y0, SIDE_BAY_Y1 = 0.0, 55.0       # +X bay, Y span
+BAY_R = 1.5                     # corner radius of the bay pockets
 
 # --- port openings ----------------------------------------------------
 # Every opening is the connector's own projected silhouette, taken from the
@@ -122,7 +151,24 @@ BAY_WALL_OUT = 60.65            # outer face of the stepped wall
 # past the PCB, and following them would open a window onto the board edge.
 PORT_CLEAR = 0.40
 PORT_ZMAX = PCB_BOT             # -20.50, the underside of the PCB
-PORT_SAMPLES = 24               # section planes used to build a silhouette
+# Each connector in the STEP file is one or two housing solids plus twenty to
+# thirty tiny ones: pins, contacts, latches, LED lenses.  Only the housings
+# decide the opening; anything below this volume is hardware detail and is
+# ignored, otherwise the outline turns into a saw edge.
+PORT_BODY_MIN_VOL = 10.0        # mm3
+PORT_SAMPLES = 16               # section planes across the overhang
+PORT_MIN_AREA = 0.30            # ignore section crumbs smaller than this
+# A single section is only allowed to stand for the whole connector when it
+# actually fills the connector's envelope.  The stacked USB-A is the case
+# that fails: its widest section is one of the two slots, 18% of the
+# housing, so following it would cut a letterbox instead of a port.
+PORT_OUTLINE_MIN_FILL = 0.60
+# A single clean section can still miss a tab that appears further along the
+# connector.  Rather than fall back to a ragged union of every section, the
+# opening is checked against the real hardware and the clearance opened up
+# until nothing fouls - the shape stays smooth, the fit is proven.
+PORT_CLEAR_STEPS = (0.00, 0.15, 0.30, 0.50, 0.80)
+PORT_FIT_TOL = 1.0e-3           # mm3 of leftover interference tolerated
 
 # name, face, XY region selecting the connector's solids in REF_Pi3B
 CONNECTORS = [
@@ -228,123 +274,6 @@ def xslot(y0, y1, z0, z1, x0, x1, r=None):
     return f.extrude(V(x1 - x0, 0, 0))
 
 
-def _plane_rect(axis, pos, a0, a1, b0, b1):
-    """Rectangular face lying in the section plane of `axis` at `pos`."""
-    if axis == "X":
-        pts = [V(pos, a0, b0), V(pos, a1, b0), V(pos, a1, b1), V(pos, a0, b1)]
-    else:
-        pts = [V(a0, pos, b0), V(a1, pos, b0), V(a1, pos, b1), V(a0, pos, b1)]
-    return Part.Face(Part.makePolygon(pts + [pts[0]]))
-
-
-def section_faces(solids, axis, plane_pos):
-    """Cross-sections of `solids` at PORT_SAMPLES planes, moved onto one plane.
-
-    Closed section wires are filled deliberately: a port opening follows the
-    connector's outer boundary, not its hollow interior.  Identical sections
-    (prismatic bodies repeat) are collapsed so the later union stays cheap.
-    """
-    norm = V(1, 0, 0) if axis == "X" else V(0, 1, 0)
-    lo = min((s.BoundBox.XMin if axis == "X" else s.BoundBox.YMin) for s in solids)
-    hi = max((s.BoundBox.XMax if axis == "X" else s.BoundBox.YMax) for s in solids)
-    span = hi - lo
-    out, seen = [], set()
-    for i in range(PORT_SAMPLES + 1):
-        t = lo + span * (i / float(PORT_SAMPLES))
-        t = min(max(t, lo + span * 1e-3), hi - span * 1e-3)
-        for s in solids:
-            b = s.BoundBox
-            slo, shi = (b.XMin, b.XMax) if axis == "X" else (b.YMin, b.YMax)
-            if not (slo < t < shi):
-                continue
-            try:
-                wires = s.slice(norm, t)
-            except Exception:
-                continue
-            for w in wires:
-                if not w.isClosed():
-                    continue
-                try:
-                    f = Part.Face(w)
-                except Exception:
-                    continue
-                if f.Area < 0.20:
-                    continue
-                bb = f.BoundBox
-                a0, a1 = ((bb.YMin, bb.YMax) if axis == "X" else (bb.XMin, bb.XMax))
-                key = (round(f.Area, 2), round(a0, 2), round(a1, 2),
-                       round(bb.ZMin, 2), round(bb.ZMax, 2))
-                if key in seen:
-                    continue
-                seen.add(key)
-                d = plane_pos - t
-                f.translate(V(d, 0, 0) if axis == "X" else V(0, d, 0))
-                out.append(f)
-    return out
-
-
-def grow_face(face, d):
-    """Offset a planar face's outer wire outwards by d."""
-    ow = face.OuterWire
-    for sign in (d, -d):
-        try:
-            w2 = ow.makeOffset2D(sign)
-            f2 = Part.Face(w2)
-            if f2.Area > face.Area:
-                return f2
-        except Exception:
-            continue
-    return Part.Face(ow)
-
-
-def port_cutter(solids, axis, t_from, t_to, clear, zmax):
-    """Prism through the wall following the connectors' true silhouette.
-
-    Each cross-section is extruded to a prism at the wall and the prisms are
-    unioned as solids -- a 3D union is far more dependable in OCCT than
-    fusing a few hundred coplanar faces, which collapses to slivers.
-    """
-    mid = (t_from + t_to) / 2.0
-    length = t_to - t_from
-    bvec = V(t_from - mid, 0, 0) if axis == "X" else V(0, t_from - mid, 0)
-    evec = V(length, 0, 0) if axis == "X" else V(0, length, 0)
-
-    prisms = []
-    for f in section_faces(solids, axis, mid):
-        g = f.copy()
-        g.translate(bvec)
-        prisms.append(g.extrude(evec))
-    if not prisms:
-        return None
-    shadow = fuse_all(prisms).removeSplitter()
-
-    # discard anything above the PCB underside (through-pins only)
-    bb = shadow.BoundBox
-    shadow = shadow.cut(Part.makeBox(bb.XLength + 20, bb.YLength + 20, 80,
-                                     V(bb.XMin - 10, bb.YMin - 10, zmax)))
-    if clear <= 0:
-        return shadow
-
-    # grow by `clear`: offset the outline on the mid-plane and re-extrude
-    norm = V(1, 0, 0) if axis == "X" else V(0, 1, 0)
-    tools = []
-    for w in shadow.slice(norm, mid):
-        if not w.isClosed():
-            continue
-        try:
-            f = Part.Face(w)
-        except Exception:
-            continue
-        if f.Area < 1.0:
-            continue
-        g = grow_face(f, clear)
-        g.translate(bvec)
-        tools.append(g.extrude(evec))
-    if not tools:
-        return shadow
-    return fuse_all(tools)
-
-
 def connector_solids(pi_shape, region, zmax_sel):
     x0, x1, y0, y1 = region
     out = []
@@ -355,6 +284,198 @@ def connector_solids(pi_shape, region, zmax_sel):
                 and b.ZMin < zmax_sel:
             out.append(s)
     return out
+
+
+def _filled_faces(wires):
+    """Closed section wires -> filled faces, one per connected region.
+
+    Filling matters: a connector housing is sheet metal, so its section is a
+    ring.  Used as-is it would cut a ring and leave a plug of plastic in the
+    middle of the port - which is exactly what the first version of this
+    script did.  Each region is refilled from its outer wire so only the
+    outline survives.
+    """
+    faces = []
+    for w in wires:
+        if not w.isClosed():
+            continue
+        try:
+            f = Part.Face(w)
+        except Exception:
+            continue
+        if f.Area < PORT_MIN_AREA:
+            continue
+        faces.append(f)
+    if not faces:
+        return []
+    region = fuse_all(faces).removeSplitter()
+    out = []
+    for f in region.Faces:
+        try:
+            out.append(Part.Face(f.OuterWire))
+        except Exception:
+            out.append(f)
+    return out
+
+
+def grow_face(face, d):
+    """Offset a planar face's outer wire outwards by d, or None on failure.
+
+    None matters: a silent fall back to the original wire would hand back a
+    zero-clearance opening, and nothing downstream would notice.  The
+    micro-USB shell is the one that provokes it -- 28 edges with sub-
+    millimetre radii, which the 2D offset refuses.
+    """
+    base = Part.Face(face.OuterWire)
+    for sign in (d, -d):
+        try:
+            f2 = Part.Face(base.OuterWire.makeOffset2D(sign))
+        except Exception:
+            continue
+        if f2.Area > base.Area * 1.001:
+            return f2
+    for join in (0, 1, 2):
+        try:
+            f2 = base.makeOffset2D(d, join=join, fill=False)
+            f2 = Part.Face(f2.Wires[0]) if f2.Wires else None
+        except Exception:
+            continue
+        if f2 is not None and f2.Area > base.Area * 1.001:
+            return f2
+    return None
+
+
+def board_edge(pi_shape, face):
+    """Where the Pi PCB itself ends on the given face."""
+    for s in pi_shape.Solids:
+        b = s.BoundBox
+        if abs(b.ZMin - PCB_BOT) < 0.20 and abs(b.ZLength - 1.50) < 0.30 \
+                and b.XLength > 80.0:
+            return b.XMax if face == "+X" else b.YMax
+    raise ValueError("Pi PCB slab not found in REF_Pi3B")
+
+
+def _band_box(wall_from, wall_to, face, like):
+    """Box covering the wall band, generous in the other two directions."""
+    b = like.BoundBox
+    if face == "+X":
+        return Part.makeBox(wall_to - wall_from, b.YLength + 20,
+                            b.ZLength + 20,
+                            V(wall_from, b.YMin - 10, b.ZMin - 10))
+    return Part.makeBox(b.XLength + 20, wall_to - wall_from, b.ZLength + 20,
+                        V(b.XMin - 10, wall_from, b.ZMin - 10))
+
+
+def port_cutter(solids, face, pi_shape, wall_from, wall_to, clear, zmax):
+    """Prism through the wall following the connector's real mouth.
+
+    Only the stretch that actually passes through the wall is examined -
+    the overlap of the wall band with the part overhanging the board edge.
+    That is the part a plug mates with, and it is the only way the shape
+    survives: look at the whole connector and the audio jack's round barrel
+    is swallowed by the square body behind it, turning a circle into a
+    rectangle.  Looking outside the wall band is just as wrong the other
+    way: the Ethernet shield grows solder tabs partway along, and a section
+    taken in front of them cuts an opening that then fouls them.
+
+    The widest single section of that stretch becomes the opening, so the
+    round jack stays round and the HDMI keeps its tapered, radiused mouth.
+    Unioning every section instead leaves a staircase edge, because these
+    housings carry dimples, tabs and steps that each section catches
+    differently.  Where no single section represents the connector -- the
+    stacked USB-A, whose sections are its two separate slots -- the housing
+    envelope is used as a rounded rectangle, which is what USB-A is anyway.
+    """
+    bodies = [s for s in solids if s.Volume >= PORT_BODY_MIN_VOL] or solids
+    norm = V(1, 0, 0) if face == "+X" else V(0, 1, 0)
+    gv = ((lambda b: (b.XMin, b.XMax)) if face == "+X"
+          else (lambda b: (b.YMin, b.YMax)))
+    edge = board_edge(pi_shape, face)
+    nose = max(gv(s.BoundBox)[1] for s in bodies)
+    lo, hi = max(edge, wall_from), min(nose, wall_to)
+    if hi - lo < 0.20:                      # connector stops short of the
+        lo, hi = edge, nose                 # wall: fall back to the overhang
+    if hi - lo < 0.20:
+        return None
+
+    t_from, t_to = wall_from - 1.0, wall_to + 1.0
+
+    bbs = [s.BoundBox for s in bodies]
+    if face == "+X":
+        a0, a1 = min(b.YMin for b in bbs), max(b.YMax for b in bbs)
+    else:
+        a0, a1 = min(b.XMin for b in bbs), max(b.XMax for b in bbs)
+    z0 = min(b.ZMin for b in bbs)
+    z1 = min(max(b.ZMax for b in bbs), zmax)
+
+    best = None
+    for i in range(PORT_SAMPLES + 1):
+        t = lo + (hi - lo) * (i / float(PORT_SAMPLES))
+        t = min(max(t, lo + 0.02), hi - 0.02)
+        wires = []
+        for s in bodies:
+            w0, w1 = gv(s.BoundBox)
+            if w0 < t < w1:
+                try:
+                    wires += s.slice(norm, t)
+                except Exception:
+                    continue
+        for f in _filled_faces(wires):
+            if best is None or f.Area > best[0]:
+                best = (f.Area, t, f)
+
+    envelope = (a1 - a0) * (z1 - z0)
+    use_outline = False
+    if best is not None and envelope > 0:
+        fb = best[2].BoundBox
+        side = fb.YLength if face == "+X" else fb.XLength
+        use_outline = side * fb.ZLength >= PORT_OUTLINE_MIN_FILL * envelope
+
+    def make(c):
+        if use_outline:
+            # real outline.  No z-clip here: the section came from the
+            # housing itself, so there are no through-pins to chop off, and
+            # clipping would flatten the top off the round jack.
+            g = grow_face(best[2], c) if c > 0 else Part.Face(best[2].OuterWire)
+            if g is not None:
+                g = g.copy()
+                g.translate(norm * (t_from - best[1]))
+                return g.extrude(norm * (t_to - t_from))
+            App.Console.PrintWarning(
+                "outline offset failed, using the envelope instead\n")
+        # envelope fallback: a rounded rectangle, clipped so it cannot open
+        # onto the board edge (these envelopes do include the solder legs).
+        args = (a0 - c, a1 + c, z0 - c, min(z1 + c, zmax),
+                t_from, t_to, PORT_R)
+        return xslot(*args) if face == "+X" else yslot(*args)
+
+    # everything the connector has inside the wall band, tabs included
+    band = []
+    for s in solids:
+        b = s.BoundBox
+        lo_s, hi_s = gv(b)
+        if hi_s > wall_from and lo_s < wall_to:
+            band.append(s)
+
+    tool = None
+    for extra in PORT_CLEAR_STEPS:
+        tool = make(clear + extra)
+        left = 0.0
+        for s in band:
+            try:
+                left += s.cut(tool).common(
+                    _band_box(wall_from, wall_to, face, s)).Volume
+            except Exception:
+                left += 1.0
+        if left <= PORT_FIT_TOL:
+            if extra > 0:
+                App.Console.PrintMessage(
+                    "   clearance opened to %.2f to clear the hardware\n"
+                    % (clear + extra))
+            return tool
+    App.Console.PrintWarning("port still fouls the connector by %.4f mm3\n"
+                             % left)
+    return tool
 
 
 def fuse_all(shapes):
@@ -394,7 +515,7 @@ def build_bodies():
                                         OZ1 - OPEN_CHAM, OPEN_R))
             f_out = Part.Face(rrect_wire(wx0 - OPEN_CHAM, wx1 + OPEN_CHAM,
                                          wy0 - OPEN_CHAM, wy1 + OPEN_CHAM,
-                                         OZ1 + 0.001, OPEN_R + OPEN_CHAM))
+                                         OZ1 + 0.001, OPEN_R))
             body = body.cut(Part.makeLoft([f_in.OuterWire, f_out.OuterWire], True))
         except Exception as exc:      # cosmetic only
             App.Console.PrintWarning("opening chamfer skipped: %s\n" % exc)
@@ -408,13 +529,39 @@ def build_bodies():
 # 4. BEZEL (upper part: front face, display, inserts)
 # ----------------------------------------------------------------------
 
-def build_bezel(bezel):
+def build_bezel(bezel, pi_shape):
+    # --- close the case over the stepped port walls -------------------
+    # The tray's port walls step inwards to meet the connectors, but the
+    # bezel above them did not follow, leaving a slot straight into the
+    # case: 6.40 wide on the back, 0.70 on the side, the full height of
+    # the bezel cavity.  Each side is closed the way its clearances allow.
+    yin, yout = port_bay(pi_shape, "+Y")
+    xin, xout = port_bay(pi_shape, "+X")
+
+    # +Y: nothing of the display reaches past Y 55.50, so the rear wall can
+    # step all the way in and stack on the tray's port wall.  The recess
+    # then runs the full height of the back face.  Its cut is inset by
+    # PORT_WALL at each end: the bezel has no floor to hang this wall from,
+    # so without the two end walls it comes out as a loose second solid.
+    # The tray's cut is inset to match, so the recess walls line up.
+    bezel = bezel.fuse(box(REAR_BAY_X0, REAR_BAY_X1, yin, IY1 + 0.01,
+                           SPLIT, IZ1))
+    bezel = bezel.cut(rrect_solid(REAR_BAY_X0 + PORT_WALL, REAR_BAY_X1 - PORT_WALL,
+                                  yout, OY1 + 1.0,
+                                  SPLIT - 1.0, IZ1 + 0.01, BAY_R))
+    # +X: the display PCB runs out to X 98.00, so the wall cannot step in
+    # to 97.20 without hitting it.  Thicken it inwards to the port wall's
+    # outer face instead - the gap closes and the outside is unchanged.
+    bezel = bezel.fuse(box(xout, IX1 + 0.01, SIDE_BAY_Y0, SIDE_BAY_Y1,
+                           SPLIT, IZ1))
+
     adds, cuts = [], []
 
-    # display support posts (stand on the bezel inner face, reach the PCB)
+    # display screw pilots.  There are no standoffs any more: the bezel face
+    # is 4.30 thick and seats straight onto the display PCB, so the screws
+    # pull the board flat against it.
     for (hx, hy) in DISP_HOLES:
-        adds.append(zcyl(hx, hy, IZ1 + 0.20, DISP_PCB_FRONT_Z, DISP_POST_OD))
-        cuts.append(zcyl(hx, hy, DISP_PCB_FRONT_Z - 0.01,
+        cuts.append(zcyl(hx, hy, IZ1 - 0.01,
                          OZ1 - DISP_FACE_MIN, DISP_POST_PILOT))
 
     # M3 heat-set insert bosses, hanging from the bezel down to the joint
@@ -431,12 +578,48 @@ def build_bezel(bezel):
 # 5. TRAY (lower part: Pi, all port openings, vents)
 # ----------------------------------------------------------------------
 
+def port_bay(pi_shape, face):
+    """Where the local port wall goes: (inner face, outer face).
+
+    The outer face lands on the furthest connector nose, so plugs seat flush.
+    The inner face is PORT_WALL behind it, but never closer to the Pi PCB
+    than PORT_BAY_PCB_GAP - the step must not bite into the board.
+    """
+    nose = None
+    for (name, f, region) in CONNECTORS:
+        if f != face:
+            continue
+        sel = connector_solids(pi_shape, region, PCB_BOT)
+        bodies = [s for s in sel if s.Volume >= PORT_BODY_MIN_VOL] or sel
+        for s in bodies:
+            b = s.BoundBox
+            v = b.XMax if face == "+X" else b.YMax
+            nose = v if nose is None else max(nose, v)
+    if nose is None:
+        raise ValueError("no connectors on face %s" % face)
+    edge = board_edge(pi_shape, face)
+    inner = min(nose - PORT_WALL, 1e9)
+    if inner < edge + PORT_BAY_PCB_GAP:
+        inner = edge + PORT_BAY_PCB_GAP
+    return inner, nose
+
+
 def build_tray(tray, pi_shape):
-    # --- stepped rear I/O bay: thicken, then open the outer face
-    tray = tray.fuse(box(BAY_X0, BAY_X1, BAY_WALL_IN, IY1 + 0.01, IZ0, SPLIT))
-    tray = tray.cut(rrect_solid(BAY_X0 - 0.01, BAY_X1 + 0.01,
-                                BAY_WALL_OUT, OY1 + 1.0,
-                                OZ0 - 1.0, SPLIT + 0.01, 1.5))
+    # --- port walls step in to the connectors, then the face outside them
+    # is opened up so a plug and its boot have room
+    yin, yout = port_bay(pi_shape, "+Y")
+    xin, xout = port_bay(pi_shape, "+X")
+
+    tray = tray.fuse(box(REAR_BAY_X0, REAR_BAY_X1, yin, IY1 + 0.01,
+                         IZ0, SPLIT))
+    tray = tray.cut(rrect_solid(REAR_BAY_X0 + PORT_WALL, REAR_BAY_X1 - PORT_WALL,
+                                yout, OY1 + 1.0,
+                                OZ0 - 1.0, SPLIT + 0.01, BAY_R))
+    tray = tray.fuse(box(xin, IX1 + 0.01, SIDE_BAY_Y0, SIDE_BAY_Y1,
+                         IZ0, SPLIT))
+    tray = tray.cut(rrect_solid(xout, OX1 + 1.0,
+                                SIDE_BAY_Y0 - 0.01, SIDE_BAY_Y1 + 0.01,
+                                OZ0 - 1.0, SPLIT + 0.01, BAY_R))
 
     adds, cuts = [], []
 
@@ -447,8 +630,10 @@ def build_tray(tray, pi_shape):
     lip_in = rrect_solid(IX0 + LIP_T, IX1 - LIP_T, IY0 + LIP_T, IY1 - LIP_T,
                          SPLIT - 2.0, SPLIT + LIP_H + 1.0, RCAV)
     lip = lip_out.cut(lip_in)
-    lip = lip.cut(box(BAY_X0 - 1.0, BAY_X1 + 1.0, BAY_WALL_IN - 1.0, OY1 + 1.0,
-                      SPLIT - 1.0, SPLIT + LIP_H + 1.0))
+    lip = lip.cut(box(REAR_BAY_X0 - 1.0, REAR_BAY_X1 + 1.0, yin - 1.0,
+                      OY1 + 1.0, SPLIT - 1.0, SPLIT + LIP_H + 1.0))
+    lip = lip.cut(box(xin - 1.0, OX1 + 1.0, SIDE_BAY_Y0 - 1.0,
+                      SIDE_BAY_Y1 + 1.0, SPLIT - 1.0, SPLIT + LIP_H + 1.0))
     # interrupt the lip where the screw bosses come down from the bezel
     for (sx, sy) in SCREWS:
         lip = lip.cut(zcyl(sx, sy, SPLIT - 1.0, SPLIT + LIP_H + 1.0, BOSS_OD + 0.8))
@@ -477,21 +662,25 @@ def build_tray(tray, pi_shape):
                                 SPLIT - 0.5, SPLIT + LIP_H + 1.0, RCAV))
     cuts.append(ring)
 
-    # --- port openings: the connectors' own silhouettes, grown by PORT_CLEAR
+    # --- port openings: each connector housing, grown by PORT_CLEAR
     for (name, face, region) in CONNECTORS:
         sel = connector_solids(pi_shape, region, PCB_BOT)
         if not sel:
             App.Console.PrintWarning("no solids found for %s\n" % name)
             continue
         if face == "+X":
-            tool = port_cutter(sel, "X", IX1 - 1.0, OX1 + 1.0,
+            tool = port_cutter(sel, face, pi_shape, xin, xout,
                                PORT_CLEAR, PORT_ZMAX)
         else:
-            tool = port_cutter(sel, "Y", BAY_WALL_IN - 1.0, BAY_WALL_OUT + 1.0,
+            tool = port_cutter(sel, face, pi_shape, yin, yout,
                                PORT_CLEAR, PORT_ZMAX)
         if tool is None:
-            App.Console.PrintWarning("no silhouette for %s\n" % name)
+            App.Console.PrintWarning("no outline for %s\n" % name)
             continue
+        b = tool.BoundBox
+        App.Console.PrintMessage(
+            "%-16s opening %6.2f x %6.2f\n"
+            % (name, b.YLength if face == "+X" else b.XLength, b.ZLength))
         cuts.append(tool)
 
     # --- -X face: microSD access
@@ -557,22 +746,26 @@ def main():
     update_display_reference(doc)
 
     bezel_raw, tray_raw = build_bodies()
-    bezel = build_bezel(bezel_raw)
+    bezel = build_bezel(bezel_raw, doc.getObject("REF_Pi3B").Shape)
     tray = build_tray(tray_raw, doc.getObject("REF_Pi3B").Shape)
 
     put(doc, "CASE_Bezel", bezel, (0.85, 0.85, 0.88))
     put(doc, "CASE_Tray", tray, (0.25, 0.26, 0.30))
 
-    # retire the previous hand-built shells rather than deleting them
-    for old, new in (("Front_Shell", "OLD_Front_Shell"),
-                     ("Rear_Cover", "OLD_Rear_Cover")):
+    # drop the hand-built shells from the pre-script version.  They were kept
+    # around (renamed OLD_*) only to compare dimensions while the parametric
+    # build was settling; CASE_Bezel + CASE_Tray are the model now.  Both
+    # spellings are matched so an already-renamed document cleans up too.
+    for old in ("Front_Shell", "Rear_Cover",
+                "OLD_Front_Shell", "OLD_Rear_Cover"):
         o = doc.getObject(old)
+        if o is None:
+            for cand in doc.Objects:
+                if cand.Label == old:
+                    o = cand
+                    break
         if o is not None:
-            o.Label = new
-            try:
-                o.ViewObject.Visibility = False
-            except Exception:
-                pass
+            doc.removeObject(o.Name)
 
     doc.recompute()
     print("bezel volume  %.1f mm3" % bezel.Volume)
